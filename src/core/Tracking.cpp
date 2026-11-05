@@ -17,6 +17,11 @@ namespace {
 constexpr int kLutBits = 10;
 constexpr int kLutSize = 1 << kLutBits;
 
+// Phase lock indicator below which, held this long after pull-in, a channel counts as having lost its carrier.
+// It sits near 0.25 for a signal of 28 dB-Hz and near 0 when the loop slips cycles.
+constexpr float kPullInBelowPli = 0.1f;
+constexpr int kPullInAfterMs = 50;
+
 struct CarrierLut
 {
     float c[kLutSize];
@@ -157,6 +162,7 @@ ChannelTracker::ChannelTracker(const ReceiverSettings& s, const AcqResult& acq, 
     ch.initCarrFreq = acq.fineFreq;
     gal_ = isGalileo(ch.prn);
     periodMs_ = gal_ ? kE1CodeMs : 1;
+    fllUntil_ = (fllAssistMs_ + periodMs_ - 1) / periodMs_;
     const bool glo = isGlonass(ch.prn);
     codeLength_ = gal_ ? kE1CodeLength : glo ? kGlonassCodeLength : kCaCodeLength;
     chipRate_ = glo ? kGlonassChipRate : kCaChipRate;
@@ -252,7 +258,7 @@ bool ChannelTracker::step(const SignalSource& src, qint64 availableSamples)
         efHz = safeAtan(cross, dot) / (kTwoPi * T);
     }
     prevI_ = IP; prevQ_ = QP;
-    const bool fllOn = epoch_ * periodMs_ < fllAssistMs_;
+    const bool fllOn = epoch_ < fllUntil_;
     carrInteg_ += T * (wnp_ * wnp_ * ep + (fllOn ? w0f_ * kTwoPi * efHz : 0.0));
     const double ncoHz = (carrInteg_ + 2.0 * zp_ * wnp_ * ep) / kTwoPi;
     carrFreq_ = carrBase_ + ncoHz;
@@ -309,6 +315,19 @@ bool ChannelTracker::step(const SignalSource& src, qint64 availableSamples)
     ch.cn0.push_back(cn0_);
     ch.pli.push_back(pli);
     ch.lock.push_back(pli > 0.6f ? 1 : 0);
+
+    // ---- lost carrier. When an oscillator jumps (a HackRF One against an N200 did, by 0.1 ppm every 15 to 40 s),
+    // every Doppler ramps by a hundred Hz or more within half a second: far faster than the PLL can follow. It slips,
+    // the code loop holds on, and once the ramp is over the carrier lies out of the PLL's reach for good. So phase
+    // lock gone for a while after pull-in starts another pull-in, with the FLL.
+    if (epoch_ >= fllUntil_ && fllAssistMs_ > 0) {
+        unlocked_ = pli < kPullInBelowPli ? unlocked_ + 1 : 0;
+        if (unlocked_ * periodMs_ >= kPullInAfterMs) {
+            fllUntil_ = epoch_ + 1 + (fllAssistMs_ + periodMs_ - 1) / periodMs_;
+            unlocked_ = 0;
+            ++ch.carrierPullIns;
+        }
+    }
     ++epoch_;
     return true;
 }

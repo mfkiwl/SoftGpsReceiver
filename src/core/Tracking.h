@@ -50,6 +50,7 @@ struct TrackingChannel
     double meanCn0 = 0, lockFraction = 0, finalDoppler = 0;
     double elapsedSec = 0;
     int sidePeakJumps = 0;                // Galileo: times the code loop left a BOC side peak
+    int carrierPullIns = 0;               // times phase lock was lost and the FLL pulled the carrier in again
 
     void reserve(int n);
     void trimFront(int n);                // drops the oldest n entries (live mode rolling window)
@@ -102,6 +103,8 @@ private:
     std::vector<double> pwr_;
     qint64 pos_ = 0;
     long long epoch_ = 0;
+    long long fllUntil_ = 0;              // the FLL assists the PLL before this epoch
+    int unlocked_ = 0;                    // epochs in a row without phase lock, after pull-in
     std::vector<float> bufI_, bufQ_;
 };
 

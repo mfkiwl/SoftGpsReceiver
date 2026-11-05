@@ -111,11 +111,19 @@ bool LiveEngine::start(const ReceiverSettings& settings, SignalSource* source, Q
     if (ring_ && s_.live.record) {
         QDir dir(s_.live.recordDir.isEmpty() ? QDir::currentPath() : s_.live.recordDir);
         dir.mkpath(QStringLiteral("."));
-        // The name carries what is needed to open the recording again later
+        // The name carries what is needed to open the recording again later: the sample rate, the IF with its sign
+        // (an LO offset puts the band below centre, and ReceiverSettings::parseFileName reads "if-" as a separator,
+        // so a negative IF is written "if_-"), and for GLONASS the band it is centred on.
+        const QString radio = s_.live.source == LiveSourceKind::HackRf ? QStringLiteral("hackrf")
+                              : s_.live.source == LiveSourceKind::SignalHound ? QStringLiteral("sm200")
+                              : s_.live.source == LiveSourceKind::GpsSim ? QStringLiteral("gpssim")
+                                                                          : QStringLiteral("usrp");
         const QString fsText = QString::number(s_.samplingFreq / 1e6, 'f', 6).replace('.', '_');
-        const QString ifText = QString::number(std::fabs(s_.ifFreq) / 1e6, 'f', 6).replace('.', '_');
-        const QString name = QStringLiteral("usrp-%1-fs%2-if%3-int16iq.bin")
-                                 .arg(QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss"), fsText, ifText);
+        const double ifMHz = std::round(s_.ifFreq) / 1e6;       // whole Hz, so that -0.3 Hz does not become "-0_000000"
+        const QString ifText = (ifMHz < 0 ? QStringLiteral("_-") : QString()) + QString::number(std::fabs(ifMHz), 'f', 6).replace('.', '_');
+        const QString name = QStringLiteral("%1%2-%3-fs%4-if%5-int16iq.bin")
+                                 .arg(radio, s_.useGlonass() ? QStringLiteral("-glonass") : QString(),
+                                      QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss"), fsText, ifText);
         recordFile_.setFileName(dir.filePath(name));
         if (recordFile_.open(QIODevice::WriteOnly)) log(QStringLiteral("Recording to %1").arg(recordFile_.fileName()));
         else log(QStringLiteral("Cannot record to %1: %2").arg(recordFile_.fileName(), recordFile_.errorString()));

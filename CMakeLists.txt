@@ -163,6 +163,10 @@ if(GNSS_BUILD_TESTS)
     qt_add_executable(test_glonass tests/test_glonass.cpp)
     target_link_libraries(test_glonass PRIVATE gnsscore)
     add_test(NAME test_glonass COMMAND test_glonass)
+    # Carrier tracking through a jump of the receiver's oscillator, and the names live recordings are given
+    qt_add_executable(test_tracking tests/test_tracking.cpp)
+    target_link_libraries(test_tracking PRIVATE gnsscore)
+    add_test(NAME test_tracking COMMAND test_tracking)
     qt_add_executable(gen_glonass tests/gen_glonass.cpp)
     target_link_libraries(gen_glonass PRIVATE gnsscore)
 

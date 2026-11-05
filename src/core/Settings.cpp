@@ -83,12 +83,14 @@ bool ReceiverSettings::parseFileName(const QString& path, double* fs, double* fi
     const QString base = QFileInfo(path).fileName();
     static const QRegularExpression reFs(QStringLiteral("(?:^|[^A-Za-z])fs[_\\-=]?(\\d+)(?:[_.p](\\d+))?"),
                                          QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression reIf(QStringLiteral("(?:^|[^A-Za-z])if[_\\-=]?(\\d+)(?:[_.p](\\d+))?"),
+    // A minus after the separator is a sign: "if_-0_25" or "if=-0.25" is -0.25 MHz, while "if-0_25" stays +0.25 MHz
+    static const QRegularExpression reIf(QStringLiteral("(?:^|[^A-Za-z])if[_\\-=]?(-?)(\\d+)(?:[_.p](\\d+))?"),
                                          QRegularExpression::CaseInsensitiveOption);
     const auto mFs = reFs.match(base);
     const auto mIf = reIf.match(base);
     if (mFs.hasMatch() && fs) *fs = numberFromCaptures(mFs.captured(1), mFs.captured(2));
-    if (mIf.hasMatch() && fif) *fif = numberFromCaptures(mIf.captured(1), mIf.captured(2));
+    if (mIf.hasMatch() && fif)
+        *fif = (mIf.captured(1).isEmpty() ? 1.0 : -1.0) * numberFromCaptures(mIf.captured(2), mIf.captured(3));
 
     if (fmt) {
         const QString lower = base.toLower();

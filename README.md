@@ -61,7 +61,8 @@ each one is needed only for its radio.
    program as it was when it started. It is available when nothing is running, and works on a stopped live stream too.
 
 The sampling frequency, IF and sample format come from the file name (`fs38_192` = 38.192 MHz,
-`if9_55` = 9.55 MHz, int8 real samples by default, packed 2-bit real samples if the name contains `2bit`). You can
+`if9_55` = 9.55 MHz, `if_-0_25` = -0.25 MHz, int8 real samples by default, packed 2-bit real samples if the name
+contains `2bit`). You can
 change them in *File > Settings*, along with every acquisition, tracking-loop and navigation parameter.
 
 *File > Settings* also selects **GPS + Galileo**, **GPS only** or **Galileo only**. Searching for Galileo adds several
@@ -127,8 +128,9 @@ tab: tick a group's title to show them. The group of the chosen live source open
   can help, and so can using a lower sample rate.
 * **Examining a page:** tick *Freeze pages* to stop the display while the receiver keeps running. Plots you zoom keep
   their zoom across updates; double-click to release it.
-* **Recording:** tick *Record the samples to disk* in *Settings > Live* (20 MB/s at 5 MS/s). The file name carries
-  the rate and format, so *File > Open* processes it later like any recording.
+* **Recording:** tick *Record the samples to disk* in *Settings > Live* (20 MB/s at 5 MS/s). The file name starts
+  with the radio and carries the rate, IF and format, such as `hackrf-20261105-102314-fs2_500000-if0_000000-int16iq.bin`,
+  so *File > Open* processes it later like any recording.
 
 The tracking pages show the last 60 s and the Position pages the last 10 minutes (both adjustable). Long sessions use
 constant memory.
@@ -163,6 +165,12 @@ fix 28 s after starting.
 
 With GPSSim on an N200 at 0 dB, through a cable into the HackRF at LNA 32 and VGA 30, all 9 satellites were tracked
 and the fix kept within 1.6 m (CEP50) of the simulated position.
+
+* **Frequency jumps.** Besides drifting, the frequency between that HackRF and the N200 jumped by about 0.1 ppm
+  every 15 to 40 s, most likely in the HackRF's crystal: every Doppler rose by 120 to 200 Hz within half a second.
+  No PLL follows that, so every channel loses phase lock at once and the FLL pulls each carrier in again (the tracking
+  log counts these). Before it did, a recording made with the HackRF lost every channel at the first jump and decoded
+  nothing, while live mode got by on searching again.
 
 #### Getting hackrf.dll
 

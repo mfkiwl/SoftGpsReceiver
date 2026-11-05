@@ -51,7 +51,9 @@ not split the peak. The peak sits at twice the residual frequency.</p>
 <li><b>early, prompt and late correlators</b> at &plusmn;0.5 chip:
 <span class="eq">I + jQ = &Sigma; x(n) e<sup>&minus;j&phi;(n)</sup> c(&theta;(n) + &delta;)</span></li>
 <li>a <b>Costas PLL</b> discriminator <code>e<sub>&phi;</sub> = atan(Q<sub>P</sub>/I<sub>P</sub>)</code>, which is insensitive to the 180&deg; data flips;</li>
-<li>an <b>FLL assist</b> during pull-in, <code>e<sub>f</sub> = atan(cross/dot)/(2&pi;T)</code>, where cross = I<sub>1</sub>Q<sub>2</sub> &minus; I<sub>2</sub>Q<sub>1</sub> and dot = I<sub>1</sub>I<sub>2</sub> + Q<sub>1</sub>Q<sub>2</sub>;</li>
+<li>an <b>FLL assist</b> during pull-in, <code>e<sub>f</sub> = atan(cross/dot)/(2&pi;T)</code>, where cross = I<sub>1</sub>Q<sub>2</sub> &minus; I<sub>2</sub>Q<sub>1</sub> and dot = I<sub>1</sub>I<sub>2</sub> + Q<sub>1</sub>Q<sub>2</sub>.
+It comes back for another pull-in whenever the phase lock indicator stays below 0.1 for 50 ms: when an oscillator
+jumps, every carrier ramps faster than the PLL can follow, and without the FLL it never finds it again;</li>
 <li>a 2nd-order loop filter (Kaplan):
 <span class="eq">&omega;<sub>n</sub> = 8&zeta;B<sub>n</sub>/(4&zeta;<sup>2</sup>+1);&nbsp; v += T(&omega;<sub>n</sub><sup>2</sup>e<sub>&phi;</sub> + &omega;<sub>0f</sub>e<sub>f</sub>);&nbsp; f<sub>NCO</sub> = f<sub>0</sub> + (v + 2&zeta;&omega;<sub>n</sub>e<sub>&phi;</sub>)/2&pi;</span></li>
 <li>a <b>DLL</b> with the normalised early-minus-late envelope discriminator

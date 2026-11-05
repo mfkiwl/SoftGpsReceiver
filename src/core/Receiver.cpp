@@ -187,6 +187,10 @@ bool Receiver::runTracking()
     for (const auto& ch : trk)
         if (ch.sidePeakJumps > 0)
             log(QStringLiteral("  Ch %1 %2: moved off a BOC side peak %3 time(s)").arg(ch.channel).arg(satName(ch.prn)).arg(ch.sidePeakJumps));
+    for (const auto& ch : trk)
+        if (ch.carrierPullIns > 0)
+            log(QStringLiteral("  Ch %1 %2: lost phase lock and pulled the carrier in again %3 time(s)")
+                    .arg(ch.channel).arg(satName(ch.prn)).arg(ch.carrierPullIns));
     stage_ = StageTracked;
     stageTime_[StageTracked] = t.elapsed() / 1000.0;
     log(QStringLiteral("Tracking finished in %1 s").arg(stageTime_[StageTracked], 0, 'f', 1));
