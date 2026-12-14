@@ -57,6 +57,10 @@ each one is needed only for its radio.
    the executable, so `GPSdata-DiscreteComponents-fs38_192-if9_55.bin` is opened automatically. Otherwise use
    *File > Open*. After that the last file is reopened, unless you closed it.
 5. Press **F5** (*Run all*), or run the stages one at a time with F6 (acquire), F7 (track), F8 (decode) and F9 (solve).
+   While it runs, the status bar shows two progress bars: *Overall* (the share of the run's estimated time spent, with
+   the step, the time elapsed and an estimate of the time left) and the current stage, with what that stage is working
+   on: the Doppler bin or satellite being searched, the channels being tracked and how far into the signal they are,
+   or the epoch being solved.
 6. *File > Close recording* (Ctrl+W) closes the file and clears all results, plots and sample buffers, leaving the
    program as it was when it started. It is available when nothing is running, and works on a stopped live stream too.
 

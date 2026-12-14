@@ -130,22 +130,77 @@ void fineFrequencyE1(const std::vector<float>& sI, const std::vector<float>& sQ,
     r.fineFreq = r.coarseFreq + r.fineDelta;
 }
 
+// Transform sizes of the Galileo search: N samples per 4 ms code period, the spectrum of an 8 ms window (L), and the
+// part of it around the carrier that is kept (M)
+struct E1Sizes
+{
+    int N = 0, L = 1, M = 1;
+};
+
+E1Sizes e1Sizes(double fs)
+{
+    E1Sizes z;
+    z.N = int(std::lround(kE1CodeMs * fs / 1000.0));
+    while (z.L < 2 * z.N) z.L *= 2;
+    z.M = z.L;
+    while (fs * (z.M / 2) / z.L >= 4.5e6) z.M /= 2;
+    return z;
+}
+
+// Doppler bins of the Galileo search over +/-span Hz
+int e1Bins(double fs, int L, double span)
+{
+    const double binHz = fs / L;
+    const int step = std::max(1, int(std::lround(125.0 / binHz)));   // about 1/(2T) for T = 4 ms
+    return 2 * int(span / (step * binHz)) + 1;
+}
+
+// Relative cost of one transform of n points: Bluestein (any other size) takes two of a larger power of two
+double fftCost(int n)
+{
+    int m = 1;
+    while (m < n) m *= 2;
+    if (m == n) return double(n) * std::log2(double(n));
+    while (m < 2 * n - 1) m *= 2;
+    return 2.0 * m * std::log2(double(m));
+}
+
+// Rough number of operations each system's search takes, to share the progress between them in proportion to time
+double gpsWork(const ReceiverSettings& s)
+{
+    const int nBins = int(std::floor(2.0 * s.acqSearchBand / s.acqStep + 1e-6)) + 1;
+    return double(nBins) * std::max(1, s.acqNonCoherent) * (s.prnList().size() + 1) * fftCost(s.samplesPerCode());
+}
+
+double galileoWork(const ReceiverSettings& s)
+{
+    const E1Sizes z = e1Sizes(s.samplingFreq);
+    // After GPS (or with a hint) only +/-5 kHz around the receiver clock offset is searched
+    const double span = s.useGps() || s.acqHasDopplerHint ? std::min(s.acqSearchBand, 5000.0) : s.acqSearchBand;
+    const int svs = s.acqGalSvids.isEmpty() ? kGalileoMaxSv : int(s.acqGalSvids.size());
+    return double(svs) * 2 * std::max(1, s.galNonCoherent) * e1Bins(s.samplingFreq, z.L, span) * fftCost(z.M);
+}
+
+double glonassWork(const ReceiverSettings& s)
+{
+    const int nBins = int(std::floor(2.0 * s.acqSearchBand / s.acqStep + 1e-6)) + 1;
+    return double(kGlonassMaxChannel - kGlonassMinChannel + 1) * nBins * std::max(1, s.acqNonCoherent) * 2
+           * fftCost(int(std::llround(s.samplingFreq / 1000.0)));
+}
+
 // Galileo E1 search. One 4 ms BOC(1,1) replica is correlated against an 8 ms window, so the window always holds a
 // whole code period and a data or secondary-code sign change cannot cancel the peak. Doppler steps are circular
 // shifts of one spectrum, and only the bins around the carrier are kept, which holds both BOC main lobes.
 // E1-B and E1-C are searched separately: a satellite counts as found only when these two unrelated codes put their
 // peaks at the same delay and Doppler.
 void acquireE1(const SignalSource& src, const ReceiverSettings& s, AcquisitionOutput& out,
-               const std::atomic<bool>* cancel, const std::function<void(int)>& progress)
+               const std::atomic<bool>* cancel, const Acquisition::Progress& progress)
 {
     const double fs = s.samplingFreq;
     const double period = kE1CodeMs * fs / 1000.0;
-    const int N = int(std::lround(period));
+    const E1Sizes z = e1Sizes(fs);
+    const int N = z.N, L = z.L, M = z.M;
     const int K = std::max(1, s.galNonCoherent);
-    int L = 1;
-    while (L < 2 * N) L *= 2;
-    int M = L;
-    while (fs * (M / 2) / L >= 4.5e6) M /= 2;
     const int nLag = int(std::ceil(double(N) * M / L));
     const int fineMs = std::max(20, s.fineFreqMs);
 
@@ -182,6 +237,7 @@ void acquireE1(const SignalSource& src, const ReceiverSettings& s, AcquisitionOu
     std::vector<double> binFreqs(nBins);
     for (int b = 0; b < nBins; ++b) binFreqs[b] = (centreBin + (b - nd) * step) * binHz;
 
+    if (progress) progress(0, QStringLiteral("Galileo E1: spectra of %1 signal blocks of 8 ms").arg(K));
     std::vector<int> kIdx(K);
     std::iota(kIdx.begin(), kIdx.end(), 0);
     std::vector<std::vector<cplx>> blocks(K);
@@ -298,7 +354,9 @@ void acquireE1(const SignalSource& src, const ReceiverSettings& s, AcquisitionOu
         r.doppler = r.fineFreq - s.ifFreq;
 
         const int d = ++done;
-        if (progress) progress(d * 100 / P);
+        if (progress)
+            progress(d * 100 / P, QStringLiteral("Galileo E1: %1 searched with E1-B and E1-C, %2 of %3 satellites, %4 Doppler bins")
+                                      .arg(satName(r.prn)).arg(d).arg(P).arg(nBins));
     });
     if (cancel && cancel->load()) {
         out.error = QStringLiteral("Cancelled");
@@ -315,7 +373,7 @@ void acquireE1(const SignalSource& src, const ReceiverSettings& s, AcquisitionOu
 
 // GPS C/A search
 void acquireCa(const SignalSource& src, const ReceiverSettings& s, AcquisitionOutput& out,
-               const std::atomic<bool>* cancel, const std::function<void(int)>& progress)
+               const std::atomic<bool>* cancel, const Acquisition::Progress& progress)
 {
     const double fs = s.samplingFreq;
     const int N = s.samplesPerCode();
@@ -352,6 +410,7 @@ void acquireCa(const SignalSource& src, const ReceiverSettings& s, AcquisitionOu
     for (int p = 0; p < P; ++p) out.results[p].prn = prns[p];
 
     // ---- FFT of each sampled C/A code replica (conjugated)
+    if (progress) progress(0, QStringLiteral("GPS L1 C/A: spectra of %1 PRN code replicas").arg(P));
     std::vector<std::vector<cplx>> codeSpec(P);
     std::vector<int> pIdx(P);
     std::iota(pIdx.begin(), pIdx.end(), 0);
@@ -400,7 +459,9 @@ void acquireCa(const SignalSource& src, const ReceiverSettings& s, AcquisitionOu
             }
         }
         const int d = ++done;
-        if (progress) progress(d * 90 / nBins);
+        if (progress)
+            progress(d * 90 / nBins, QStringLiteral("GPS L1 C/A: %1 of %2 Doppler bins correlated with %3 PRNs, %4 ms each (%5 Hz)")
+                                         .arg(d).arg(nBins).arg(P).arg(K).arg(out.binFreqs[b] - s.ifFreq, 0, 'f', 0));
     });
     if (cancel && cancel->load()) {
         out.error = QStringLiteral("Cancelled");
@@ -410,6 +471,7 @@ void acquireCa(const SignalSource& src, const ReceiverSettings& s, AcquisitionOu
     // ---- peak search, metrics, diagnostics and fine frequency
     const double spc = double(N) / kCaCodeLength;   // samples per chip
     const int excl = int(std::ceil(spc));
+    done = 0;
     QtConcurrent::blockingMap(pIdx, [&](const int& p) {
         AcqResult& r = out.results[p];
         std::vector<float>& c = corr[p];
@@ -459,11 +521,15 @@ void acquireCa(const SignalSource& src, const ReceiverSettings& s, AcquisitionOu
 
         fineFrequency(sI, sQ, got, fs, fineMs, r);
         r.doppler = r.fineFreq - s.ifFreq;
+        const int d = ++done;
+        if (progress)
+            progress(90 + d * 10 / P, QStringLiteral("GPS L1 C/A: peak and fine frequency of PRN %1, %2 of %3 PRNs").arg(r.prn).arg(d).arg(P));
     });
 }
 
 // GLONASS L1OF search: one code, so each frequency channel is searched for it around its own IF
-void acquireG1(const SignalSource& src, const ReceiverSettings& s, AcquisitionOutput& out, const std::atomic<bool>* cancel)
+void acquireG1(const SignalSource& src, const ReceiverSettings& s, AcquisitionOutput& out, const std::atomic<bool>* cancel,
+               const Acquisition::Progress& progress)
 {
     const double fs = s.samplingFreq;
     const int N = int(std::llround(fs / 1000.0));
@@ -499,6 +565,7 @@ void acquireG1(const SignalSource& src, const ReceiverSettings& s, AcquisitionOu
     std::vector<AcqResult> found(kGlonassMaxChannel - kGlonassMinChannel + 1);
     std::vector<int> idx(found.size());
     std::iota(idx.begin(), idx.end(), 0);
+    std::atomic<int> done{0};
     QtConcurrent::blockingMap(idx, [&](const int& i) {
         if (cancel && cancel->load()) return;
         AcqResult& r = found[size_t(i)];
@@ -577,6 +644,10 @@ void acquireG1(const SignalSource& src, const ReceiverSettings& s, AcquisitionOu
             }
         }
         r.doppler = r.fineFreq - centre;
+        const int d = ++done;
+        if (progress)
+            progress(d * 100 / int(found.size()), QStringLiteral("GLONASS L1OF: frequency channel %1 searched, %2 of %3 channels, %4 Doppler bins")
+                                                      .arg(channel).arg(d).arg(found.size()).arg(nBins));
     });
     out.results.insert(out.results.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
 }
@@ -585,22 +656,25 @@ void acquireG1(const SignalSource& src, const ReceiverSettings& s, AcquisitionOu
 
 AcquisitionOutput Acquisition::run(const SignalSource& src, const ReceiverSettings& s,
                                    const std::atomic<bool>* cancel,
-                                   const std::function<void(int)>& progress)
+                                   const Progress& progress)
 {
     AcquisitionOutput out;
     QElapsedTimer timer;
     timer.start();
 
-    const bool both = s.useGps() && s.useGalileo();
-    const auto part = [&](int base) {
-        return [&progress, base, both](int p) {
-            if (progress) progress(both ? base + p / 2 : p);
-        };
+    // Each system gets the share of the progress that its search takes of the time: with GPS and Galileo, the
+    // Galileo search is usually several times longer
+    const double gps = s.useGps() ? gpsWork(s) : 0, gal = s.useGalileo() ? galileoWork(s) : 0, glo = s.useGlonass() ? glonassWork(s) : 0;
+    const double total = std::max(gps + gal + glo, 1.0);
+    const auto share = [&](double before, double work) -> Progress {
+        if (!progress) return {};
+        const double base = 100.0 * before / total, span = 100.0 * work / total;
+        return [&progress, base, span](int p, const QString& what) { progress(int(base + span * p / 100.0), what); };
     };
-    if (s.useGps()) acquireCa(src, s, out, cancel, part(0));
-    if (out.error.isEmpty() && s.useGalileo()) acquireE1(src, s, out, cancel, part(50));
-    if (out.error.isEmpty() && s.useGlonass()) acquireG1(src, s, out, cancel);
-    if (progress) progress(100);
+    if (s.useGps()) acquireCa(src, s, out, cancel, share(0, gps));
+    if (out.error.isEmpty() && s.useGalileo()) acquireE1(src, s, out, cancel, share(gps, gal));
+    if (out.error.isEmpty() && s.useGlonass()) acquireG1(src, s, out, cancel, share(gps + gal, glo));
+    if (progress) progress(100, QStringLiteral("Search finished"));
     out.elapsedSec = timer.elapsed() / 1000.0;
     return out;
 }

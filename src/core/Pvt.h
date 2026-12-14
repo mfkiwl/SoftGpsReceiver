@@ -10,6 +10,7 @@
 #include <QString>
 #include <QStringList>
 #include <array>
+#include <functional>
 #include <vector>
 
 namespace gnss {
@@ -126,8 +127,10 @@ namespace pvt {
 // is S/(S+2N) per integration: 0.24 at 28 dB-Hz over 1 ms, and within about +/-0.03 of zero for noise over 0.5 s.
 constexpr double kLivePhaseLock = 0.12;
 
+// 'progress', if given, receives 0..100 and the epoch being solved
 PvtOutput solve(const std::vector<TrackingChannel>& trk, const std::vector<NavChannel>& nav,
-                const GlobalNavData& gnav, const ReceiverSettings& s);
+                const GlobalNavData& gnav, const ReceiverSettings& s,
+                const std::function<void(int percent, const QString& detail)>& progress = {});
 
 // Solves a stream epoch by epoch: every call adds the epochs that became available since the last one to
 // out.sols and refreshes the statistics, keeping the receiver clock continuous. Unlike solve() it needs no

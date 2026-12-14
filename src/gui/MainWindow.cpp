@@ -27,6 +27,7 @@
 #include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGridLayout>
 #include <QLabel>
 #include <QMessageBox>
 #include <QProcess>
@@ -40,6 +41,18 @@
 using namespace gnss;
 
 namespace gui {
+
+namespace {
+
+// 75.4 -> "1:15", 3725 -> "1:02:05"
+QString formatDuration(double sec)
+{
+    const int t = std::max(0, int(sec + 0.5));
+    const QString ms = QStringLiteral("%1:%2").arg(t / 60 % 60).arg(t % 60, 2, 10, QLatin1Char('0'));
+    return t >= 3600 ? QStringLiteral("%1:%2").arg(t / 3600).arg(ms.rightJustified(5, QLatin1Char('0'))) : ms;
+}
+
+} // namespace
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWindow)
 {
@@ -66,12 +79,48 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     ui->menuView->addAction(ui->toolBar->toggleViewAction());
 
     stageLabel_ = new QLabel(tr("Ready"));
-    progress_ = new QProgressBar;
-    progress_->setRange(0, 100);
-    progress_->setMaximumWidth(300);
-    progress_->setVisible(false);
     ui->statusbar->addWidget(stageLabel_, 1);
-    ui->statusbar->addPermanentWidget(progress_);
+
+    // Progress of a run: "Overall" over the stage being worked on, each with a line of text beside it
+    progressPanel_ = new QWidget;
+    auto* grid = new QGridLayout(progressPanel_);
+    grid->setContentsMargins(0, 2, 0, 2);
+    grid->setHorizontalSpacing(8);
+    grid->setVerticalSpacing(2);
+    const auto makeBar = [this] {
+        auto* bar = new QProgressBar;
+        bar->setRange(0, 100);
+        bar->setFixedSize(220, fontMetrics().height() + 6);
+        bar->setAlignment(Qt::AlignCenter);
+        return bar;
+    };
+    const auto makeText = [] {
+        auto* text = new QLabel;
+        text->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // long text must not widen the window
+        return text;
+    };
+    auto* overallCaption = new QLabel(tr("Overall"));
+    stageCaption_ = new QLabel;
+    int captionWidth = fontMetrics().horizontalAdvance(overallCaption->text());
+    for (int s = Receiver::StageAcquired; s <= Receiver::StageSolved; ++s)
+        captionWidth = std::max(captionWidth, fontMetrics().horizontalAdvance(Receiver::stageName(s)));
+    overallCaption->setMinimumWidth(captionWidth + 4);
+    stageCaption_->setMinimumWidth(captionWidth + 4);
+    overallBar_ = makeBar();
+    stageBar_ = makeBar();
+    overallText_ = makeText();
+    stageText_ = makeText();
+    grid->addWidget(overallCaption, 0, 0);
+    grid->addWidget(overallBar_, 0, 1);
+    grid->addWidget(overallText_, 0, 2);
+    grid->addWidget(stageCaption_, 1, 0);
+    grid->addWidget(stageBar_, 1, 1);
+    grid->addWidget(stageText_, 1, 2);
+    grid->setColumnStretch(2, 1);
+    // The status bar makes room for the smallest height its widgets accept, which would cut off the second row
+    progressPanel_->setMinimumHeight(progressPanel_->sizeHint().height());
+    progressPanel_->setVisible(false);
+    ui->statusbar->addWidget(progressPanel_, 1);
 
     connect(ui->actionOpen, &QAction::triggered, this, &MainWindow::onOpen);
     connect(ui->actionClose, &QAction::triggered, this, &MainWindow::closeRecording);
@@ -241,9 +290,14 @@ void MainWindow::startRun(int target, bool fromScratch)
         }
     });
     connect(worker_, &QThread::finished, this, &MainWindow::onRunFinished);
-    progress_->setValue(0);
-    progress_->setVisible(true);
-    stageLabel_->setText(tr("Processing..."));
+    overallBar_->setValue(0);
+    stageBar_->setValue(0);
+    stageCaption_->setText(Receiver::stageName(from));
+    overallText_->setText(tr("Starting..."));
+    stageText_->clear();
+    stageLabel_->setVisible(false);
+    progressPanel_->setVisible(true);
+    runTimer_.start();
     updateActions();
     worker_->start();
 }
@@ -253,9 +307,12 @@ void MainWindow::onRunFinished()
     worker_->deleteLater();
     worker_ = nullptr;
     setWorkerRunning(false);
-    progress_->setVisible(false);
+    progressPanel_->setVisible(false);
+    stageLabel_->setVisible(true);
     if (rx_.stage() > readableStage()) setReadableStage(rx_.stage());
-    stageLabel_->setText(rx_.isCancelled() ? tr("Stopped") : tr("Finished (stage %1 of 4)").arg(readableStage()));
+    const QString took = formatDuration(runTimer_.elapsed() / 1000.0);
+    stageLabel_->setText(rx_.isCancelled() ? tr("Stopped after %1").arg(took)
+                                           : tr("Finished (stage %1 of 4) in %2").arg(readableStage()).arg(took));
     ui->overviewPage->refresh();
     refreshPages(Receiver::StageSolved);
     updateActions();
@@ -393,10 +450,17 @@ void MainWindow::onLog(const QString& text)
     ui->logView->appendPlainText(QStringLiteral("[%1] %2").arg(QDateTime::currentDateTime().toString("hh:mm:ss.zzz"), text));
 }
 
-void MainWindow::onProgress(const QString& stage, int percent)
+void MainWindow::onProgress(const RunProgress& p)
 {
-    stageLabel_->setText(tr("%1...").arg(stage));
-    progress_->setValue(percent);
+    if (!worker_) return;                  // queued from a run that has already finished
+    overallBar_->setValue(p.overallPercent);
+    stageBar_->setValue(p.stagePercent);
+    stageCaption_->setText(p.stage);
+    const QString left = p.remainingSec >= 0 ? tr("about %1 left").arg(formatDuration(p.remainingSec)) : tr("estimating the time left");
+    overallText_->setText(tr("Step %1 of %2: %3  -  elapsed %4, %5")
+                              .arg(p.step).arg(p.steps).arg(p.stage, formatDuration(p.elapsedSec), left));
+    stageText_->setText(p.detail);
+    stageText_->setToolTip(p.detail);
 }
 
 void MainWindow::selectPrnEverywhere(int prn)

@@ -55,12 +55,15 @@ struct AcquisitionOutput
 class Acquisition
 {
 public:
+    // Receives 0..100 and what is being searched; may be called from worker threads
+    using Progress = std::function<void(int percent, const QString& detail)>;
+
     // Parallel code-phase search: for every Doppler bin the carrier-wiped signal
-    // is circularly correlated with each PRN replica using FFTs. 'progress'
-    // receives 0..100 and may be called from worker threads.
+    // is circularly correlated with each PRN replica using FFTs. Progress is
+    // shared between the systems in proportion to the work their search takes.
     static AcquisitionOutput run(const SignalSource& src, const ReceiverSettings& s,
                                  const std::atomic<bool>* cancel,
-                                 const std::function<void(int)>& progress);
+                                 const Progress& progress);
 };
 
 } // namespace gnss

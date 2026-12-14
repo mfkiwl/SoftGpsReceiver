@@ -15,7 +15,9 @@ table { border-collapse: collapse; }
 <body>
 <h1>How this receiver works</h1>
 <p>The receiver post-processes a file of raw IF samples in four stages. Every intermediate quantity is kept so it can
-be inspected on the other tabs. Press <b>F5</b> (Run all) or run the stages one at a time (F6 to F9).</p>
+be inspected on the other tabs. Press <b>F5</b> (Run all) or run the stages one at a time (F6 to F9). While a run
+goes on, the status bar shows its overall progress (with the time elapsed and an estimate of the time left) above the
+progress of the current stage and what that stage is working on.</p>
 
 <h2>0. Input signal</h2>
 <p>The file contains real (or I/Q) samples of the front-end output. The sampling frequency <i>f<sub>s</sub></i> and the

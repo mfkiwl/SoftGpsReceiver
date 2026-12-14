@@ -3,6 +3,7 @@
 #include "core/LiveEngine.h"
 #include "core/Receiver.h"
 
+#include <QElapsedTimer>
 #include <QList>
 #include <QMainWindow>
 
@@ -42,7 +43,7 @@ private slots:
     void onAbout();
     void onSetupGuide();
     void onLog(const QString& text);
-    void onProgress(const QString& stage, int percent);
+    void onProgress(const gnss::RunProgress& progress);
     void onStageCompleted(int stage);
     void onRunFinished();
     void selectPrnEverywhere(int prn);
@@ -66,8 +67,15 @@ private:
     bool havePendingAcq_ = false;
     QString liveReason_;
     QThread* worker_ = nullptr;
-    QProgressBar* progress_ = nullptr;
-    QLabel* stageLabel_ = nullptr;
+    QElapsedTimer runTimer_;
+    QLabel* stageLabel_ = nullptr;          // status line while nothing runs
+    // While a run goes on: the whole run on one row, the stage being worked on and what it is doing on the other
+    QWidget* progressPanel_ = nullptr;
+    QProgressBar* overallBar_ = nullptr;
+    QProgressBar* stageBar_ = nullptr;
+    QLabel* overallText_ = nullptr;
+    QLabel* stageCaption_ = nullptr;
+    QLabel* stageText_ = nullptr;
     QList<PageBase*> pages_;
 };
 

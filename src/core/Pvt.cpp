@@ -440,7 +440,8 @@ void LiveSolver::update(const std::vector<TrackingChannel>& trk, const std::vect
 }
 
 PvtOutput solve(const std::vector<TrackingChannel>& trk, const std::vector<NavChannel>& nav,
-                const GlobalNavData& gnav, const ReceiverSettings& s)
+                const GlobalNavData& gnav, const ReceiverSettings& s,
+                const std::function<void(int percent, const QString& detail)>& progress)
 {
     PvtOutput out;
     const double fs = s.samplingFreq;
@@ -480,6 +481,9 @@ PvtOutput solve(const std::vector<TrackingChannel>& trk, const std::vector<NavCh
                    .arg(epochs.size()).arg(s.navSolPeriodMs).arg(out.usableChannels.size());
 
     // ---- establish the receiver time scale from the first solvable epoch
+    if (progress)
+        progress(0, QStringLiteral("Receiver clock from the first solvable epoch (%1 epochs, %2 satellites)")
+                        .arg(epochs.size()).arg(out.usableChannels.size()));
     double trxRef = 0, Rref = 0;
     bool haveRef = false;
     for (size_t e = 0; e < epochs.size() && !haveRef; ++e) {
@@ -513,7 +517,11 @@ PvtOutput solve(const std::vector<TrackingChannel>& trk, const std::vector<NavCh
     bool signKnown = s.dopplerSign != DopplerSign::Auto;
     double sign = s.dopplerSignValue();
     out.signAuto = !signKnown;
+    const size_t every = std::max<size_t>(1, epochs.size() / 100);
     for (size_t e = 0; e < epochs.size(); ++e) {
+        if (progress && e % every == 0)
+            progress(int(95 * e / epochs.size()), QStringLiteral("Position and velocity at epoch %1 of %2 (%3 s into the recording)")
+                                                      .arg(e + 1).arg(epochs.size()).arg(epochs[e] / fs, 0, 'f', 1));
         NavSolution sol;
         sol.index = int(e);
         sol.rxSample = epochs[e];
@@ -541,6 +549,7 @@ PvtOutput solve(const std::vector<TrackingChannel>& trk, const std::vector<NavCh
     }
     out.dopplerSign = int(sign);
 
+    if (progress) progress(95, QStringLiteral("Statistics of %1 fixes").arg(out.sols.size()));
     statistics(out, s, sign);
     return out;
 }
